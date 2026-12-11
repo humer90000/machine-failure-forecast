@@ -1,0 +1,15 @@
+# Install everything with:  pip install -r requirements.txt
+# Python 3.9 or newer is recommended.
+
+pandas>=1.5
+numpy>=1.23
+scikit-learn>=1.2     # the machine learning engine
+matplotlib>=3.6       # all charts
+PyYAML>=6.0           # reads config.yaml
+joblib>=1.2           # saves and loads trained models
+reportlab>=3.6        # builds the PDF report
+jupyter>=1.0          # only needed if you want to open the notebook
+
+# Optional extra models (the code picks them up automatically if installed):
+# xgboost
+# lightgbm
