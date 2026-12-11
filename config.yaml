@@ -1,0 +1,418 @@
+# =============================================================================
+#  PREDICTIVE MAINTENANCE  -  MASTER SETTINGS
+# =============================================================================
+#  This is the ONLY file you need to edit to make the project yours.
+#  Change a value, save, run:   python main.py
+#
+#  Quick rules for YAML (the format of this file):
+#    * Indentation matters. Use spaces, never tabs. Keep two spaces per level.
+#    * A line that starts with # is a comment. The computer ignores it.
+#    * Text that has special symbols can go inside quotes: "Torque [Nm]".
+#    * true / false (small letters) are yes / no switches.
+#    * null means "nothing / not set".
+#    * Lists look like this:  [a, b, c]   or one item per line starting with "-".
+#
+#  Anything you leave out falls back to a safe default, so this file can be
+#  shorter than what you see here. Anything you write here beats the default.
+#
+#  You can also change ANY value for a single run without touching this file:
+#      python main.py --set split.test_size=0.3 --set tuning.enabled=true
+# =============================================================================
+
+
+# -----------------------------------------------------------------------------
+# 1. PROJECT  -  labels that appear in the reports
+# -----------------------------------------------------------------------------
+project:
+  # Short name of your project. Only used in titles.
+  name: "Predictive Maintenance"
+
+  # One or two sentences that go on the first page of the PDF.
+  # Say what the data is and what the goal is.
+  description: "Predict industrial machine failures from sensor readings (AI4I 2020 dataset)."
+
+  # Optional yellow warning box on the PDF. Use it to be honest about the data,
+  # for example "This is demo data". Leave "" for no box.
+  data_note: ""
+
+
+# -----------------------------------------------------------------------------
+# 2. DATA  -  where the table lives and what it means
+# -----------------------------------------------------------------------------
+data:
+  # Path to your CSV file. Relative paths start from the project folder
+  # (the one that contains main.py).
+  path: data/ai4i2020.csv
+
+  # If the file above does not exist, the program tries to download it from
+  # this address (a .csv or a .zip with a .csv inside). Set to null to turn
+  # the download off. This link is the public AI4I 2020 dataset from UCI.
+  download_url: "https://archive.ics.uci.edu/static/public/601/ai4i+2020+predictive+maintenance+dataset.zip"
+
+  # The symbol that separates columns in your CSV.
+  # Usually "," - some European exports use ";" - tab-separated files use "\t".
+  separator: ","
+
+  # THE COLUMN YOU WANT TO PREDICT (the "answer" column).
+  # It must be written exactly as in the CSV header.
+  target: "Machine failure"
+
+  # Which value in the target column means "BAD" (failure).
+  # AI4I uses 1. If your column says "Fail" / "OK", write "Fail".
+  # This class is the one the model tries to catch - precision, recall and F1
+  # are all calculated for it.
+  # TIP: put text labels in quotes ("yes", "Fail"). In YAML an unquoted yes/no/on/off
+  # silently becomes true/false, which is rarely what you mean.
+  positive_label: 1
+
+  # Columns that only identify a row (row numbers, serial numbers, timestamps
+  # you do not want to use). They tell the model nothing real, and a model
+  # could "memorize" them, so we throw them away.
+  id_columns: ["UDI", "Product ID"]
+
+  # DATA-LEAKAGE GUARD. Put here every column that is already a consequence
+  # of the answer or only known AFTER the failure happened.
+  # In AI4I, TWF/HDF/PWF/OSF/RNF are the failure types. If they stay in, the
+  # model just reads the answer from them and scores ~100% - which is useless
+  # in real life, because you would not know them in advance.
+  leakage_columns: ["TWF", "HDF", "PWF", "OSF", "RNF"]
+
+  # true = delete rows that are exact copies of another row.
+  # Copies can sneak into both train and test sets and make results look better
+  # than they are. Keep true unless identical rows are meaningful in your data.
+  drop_duplicates: true
+
+  # null = use all rows. A number (for example 2000) = use only that many random
+  # rows. Handy for a quick test run on a huge file. Do not use it for final results.
+  sample_rows: null
+
+
+# -----------------------------------------------------------------------------
+# 3. FEATURES  -  which columns the model is allowed to look at
+# -----------------------------------------------------------------------------
+features:
+  # true  = the program looks at the data and decides by itself:
+  #         number columns -> sensors, text columns -> categories.
+  #         (The lists below are ignored.) Great for a new dataset.
+  # false = you decide with the two lists below. More control, and the program
+  #         will stop with a clear message if you misspell a column.
+  #         (If you leave BOTH lists empty, auto-detect is used anyway.)
+  auto_detect: false
+
+  # SENSOR / NUMBER COLUMNS. Anything measured as a number:
+  # temperature, speed, torque, vibration, pressure, wear ...
+  # Names must match the CSV header exactly (spaces and brackets too).
+  numeric:
+    - "Air temperature [K]"
+    - "Process temperature [K]"
+    - "Rotational speed [rpm]"
+    - "Torque [Nm]"
+    - "Tool wear [min]"
+
+  # CATEGORY COLUMNS. Text labels or codes with a few possible values,
+  # such as machine quality type (L / M / H). They are turned into 0/1 columns.
+  categorical:
+    - "Type"
+
+  # Only used when auto_detect is true. A text column with MORE different
+  # values than this is skipped (things like names or serial numbers would
+  # just create hundreds of useless columns).
+  max_categories: 20
+
+  # YOUR OWN NEW SENSORS made from existing ones with a formula.
+  # This is how engineers inject physics knowledge. Format:   new_name: "formula"
+  # Wrap column names that contain spaces or brackets in `backticks`.
+  # New columns are added to the numeric features automatically.
+  # Leave it as {} for the plain baseline. Uncomment the lines to try them:
+  engineered: {}
+  #  temp_diff: "`Process temperature [K]` - `Air temperature [K]`"          # heat difference
+  #  power_w:   "`Torque [Nm]` * `Rotational speed [rpm]` * 2 * 3.14159 / 60" # mechanical power
+  #  strain:    "`Tool wear [min]` * `Torque [Nm]`"                           # wear x torque
+
+
+# -----------------------------------------------------------------------------
+# 4. PREPROCESSING  -  getting the numbers ready for learning
+# -----------------------------------------------------------------------------
+# All the values below are learned from the TRAINING rows only, then applied
+# to the test rows. That keeps the test honest.
+preprocessing:
+  # What to do with empty cells in sensor columns.
+  #   median         = fill with the middle value. Safe choice, ignores extreme values.
+  #   mean           = fill with the average. Fine if values are evenly spread.
+  #   most_frequent  = fill with the most common value.
+  #   drop           = delete every row that has an empty cell (you lose data).
+  missing_values: median
+
+  # What to do with extreme sensor values (spikes).
+  #   none    = keep everything. Recommended for failure data: a spike is often
+  #             the failure itself, so removing it would hide what we want to find.
+  #   iqr     = pull values back inside "normal box" limits (see iqr_factor).
+  #   zscore  = pull values back to a number of standard deviations (see zscore_limit).
+  # Values are clipped to the limit, rows are never deleted.
+  outliers: none
+
+  # Only for outliers: iqr. The limit is  factor x (box height)  beyond the box.
+  # 1.5 is the classic value. Bigger (3.0) = only the wildest points are touched.
+  iqr_factor: 1.5
+
+  # Only for outliers: zscore. Values further than this many standard
+  # deviations from the average are pulled back. 3.0 is the classic value.
+  zscore_limit: 3.0
+
+  # Put all sensors on a similar scale (temperature ~300, wear ~100 ...).
+  #   standard = mean 0, spread 1. Best default, especially for logistic regression.
+  #   minmax   = squeeze into 0...1. Sensitive to spikes.
+  #   robust   = like standard but ignores spikes (uses median and box).
+  #   none     = leave as is.
+  # Tree models (decision tree, random forest) do not care. Logistic regression
+  # and SVM / KNN care a lot.
+  scaling: standard
+
+  # HOW TO TREAT RARE FAILURES. In AI4I only ~3.4% of rows are failures, so a
+  # lazy model that always says "all fine" is 96.6% accurate - and useless.
+  #   class_weight = tell the model that a missed failure costs more. Best default.
+  #   oversample   = copy failure rows in the training set until the classes are
+  #                  closer to equal (see oversample_ratio). Test data is untouched.
+  #   none         = do nothing. Expect high accuracy but low recall.
+  imbalance: class_weight
+
+  # Only for imbalance: oversample. Wanted size of failure group compared to the
+  # normal group in the training data. 1.0 = equal size, 0.5 = half as many.
+  # Higher catches more failures but also gives more false alarms.
+  oversample_ratio: 1.0
+
+
+# -----------------------------------------------------------------------------
+# 5. SPLIT  -  keeping a secret exam for the model
+# -----------------------------------------------------------------------------
+split:
+  # Share of rows kept hidden for the final exam. 0.2 means 20% test / 80% train.
+  # More test rows = a more trustworthy score, but less data to learn from.
+  # Typical values: 0.2 (default), 0.25, 0.3. Use 0.3 for small datasets.
+  test_size: 0.2
+
+  # true = the train and test sets both get the SAME failure rate (3.4% in each).
+  # Strongly recommended when failures are rare - otherwise the test set could
+  # by bad luck contain very few failures.
+  stratify: true
+
+  # true  = mix rows randomly before splitting (right for independent rows).
+  # false = keep the original order, the LAST rows become the test set.
+  #         Use false when your rows are a time series and you want to
+  #         predict "the future" from "the past".
+  shuffle: true
+
+  # The dice seed. Same number = same split and same results every run.
+  # Change it (7, 123 ...) to see how much the results depend on luck.
+  random_seed: 42
+
+
+# -----------------------------------------------------------------------------
+# 6. MODELS  -  the algorithms that learn
+# -----------------------------------------------------------------------------
+# Each block is one model. For every model you can set:
+#   enabled   : true / false. Turn a model on or off.
+#   params    : the model's own settings (the "knobs"). Used for normal runs.
+#   tune_grid : lists of values to TRY when tuning is on (see section 7).
+#               Tuning picks the best combination automatically.
+#
+# Built-in names: logistic_regression, decision_tree, random_forest,
+#                 gradient_boosting, svm, knn  (+ xgboost, lightgbm if installed)
+#
+# ADD ANY OTHER scikit-learn MODEL without coding - give it a class: line:
+#   extra_trees:
+#     enabled: true
+#     class: sklearn.ensemble.ExtraTreesClassifier
+#     params: {n_estimators: 200}
+models:
+
+  # LOGISTIC REGRESSION - draws one straight "decision boundary" through the
+  # sensor space. Fast, easy to explain, a good honest baseline. Cannot learn
+  # curvy or "only when A AND B" patterns by itself.
+  logistic_regression:
+    enabled: true
+    params:
+      # Maximum number of learning rounds. If you see a "did not converge"
+      # warning, raise it (2000, 5000). Higher = slower but safer.
+      max_iter: 1000
+      # Regularisation strength is C: SMALL C = simple, cautious model;
+      # BIG C = follows the training data closely. Default is 1.0.
+      C: 1.0
+    tune_grid:
+      C: [0.01, 0.1, 1, 10, 100]
+
+  # DECISION TREE - a flow-chart of yes/no questions ("is torque > 52?").
+  # Very easy to read, but one tree can memorize the training data
+  # (overfitting). Limit its depth to keep it honest.
+  decision_tree:
+    enabled: true
+    params:
+      # Maximum number of questions in a row. SMALL = simple, may miss patterns.
+      # BIG or null (no limit) = may memorize the training data.
+      max_depth: 6
+      # A branch must keep at least this many rows. Bigger = smoother, less overfitting.
+      min_samples_leaf: 5
+    tune_grid:
+      max_depth: [3, 5, 8, 12, null]
+      min_samples_leaf: [1, 5, 20]
+
+  # RANDOM FOREST - hundreds of different trees that vote. Usually the most
+  # accurate of the three and hard to overfit. Slower, harder to read, but gives
+  # a good feature-importance ranking.
+  random_forest:
+    enabled: true
+    params:
+      # Number of trees. More = more stable results but slower. 100-500 is normal.
+      n_estimators: 300
+      # Max depth of each tree. null = no limit (trees grow fully).
+      max_depth: null
+      # Minimum rows in a leaf. Raise it (3, 5) if the forest overfits.
+      min_samples_leaf: 1
+    tune_grid:
+      max_depth: [null, 8, 16]
+      min_samples_leaf: [1, 3, 5]
+
+  # ---- Optional extras. Flip "enabled" to true to compare more models. ------
+  gradient_boosting:      # trees that fix each other's mistakes. Often very strong.
+    enabled: false
+    params: {n_estimators: 200, learning_rate: 0.1, max_depth: 3}
+    tune_grid:
+      n_estimators: [100, 200, 400]
+      learning_rate: [0.03, 0.1, 0.3]
+
+  svm:                    # curved boundary. Needs scaling. Slow on very big data.
+    enabled: false
+    params: {C: 1.0, kernel: rbf}
+    tune_grid:
+      C: [0.1, 1, 10]
+
+  knn:                    # "look at the most similar past rows". Needs scaling.
+    enabled: false
+    params: {n_neighbors: 7}
+    tune_grid:
+      n_neighbors: [3, 5, 7, 11, 15]
+
+
+# -----------------------------------------------------------------------------
+# 7. TUNING  -  let the computer search for better model settings
+# -----------------------------------------------------------------------------
+# Tuning tries many values from each model's tune_grid and keeps the best.
+# It makes runs slower (a few minutes) but often gives a better model.
+tuning:
+  # false = use the params above as they are (fast).
+  # true  = search the tune_grid lists first.
+  enabled: false
+
+  # grid   = try EVERY combination. Thorough, slower.
+  # random = try only n_iter random combinations. Faster for big grids.
+  method: grid
+
+  # Only for method: random. How many combinations to try.
+  n_iter: 20
+
+  # How many parts the training data is cut into for the search (cross-validation).
+  # 5 is standard. 3 is faster; 10 is more careful.
+  cv_folds: 5
+
+  # Which score to maximise while searching. null = use evaluation.primary_metric.
+  # Options: accuracy, precision, recall, f1, roc_auc, pr_auc
+  scoring: null
+
+
+# -----------------------------------------------------------------------------
+# 8. EVALUATION  -  how we grade the models
+# -----------------------------------------------------------------------------
+evaluation:
+  # THE MAIN SCORE. The best model is the one with the highest value of this.
+  #   accuracy  = share of all predictions that are right. MISLEADING when failures are rare.
+  #   precision = when the model shouts "failure!", how often is it right?
+  #               (high = few false alarms)
+  #   recall    = of all REAL failures, how many did the model catch?
+  #               (high = few missed failures)
+  #   f1        = balance of precision and recall. Best general choice here.
+  #   roc_auc   = how well the model ranks failures above normal rows (0.5 = coin flip, 1 = perfect).
+  #   pr_auc    = like roc_auc but stricter for rare failures.
+  # Pick RECALL if a missed failure is much worse than a false alarm
+  # (e.g. a breakdown that stops the whole factory).
+  primary_metric: f1
+
+  # The model gives a failure PROBABILITY (0 to 1). This is the line above which
+  # we raise an alarm.
+  #   0.5    = default.
+  #   lower  (0.3) = catch MORE failures, but more false alarms (recall up, precision down).
+  #   higher (0.7) = fewer false alarms, but more missed failures.
+  #   "auto" = the program tests many values on the training data and picks the
+  #            one that is best for primary_metric.
+  decision_threshold: 0.5
+
+  # Extra stability check: the training data is cut into this many parts, the
+  # model is trained on all but one part and scored on the left-out part, then
+  # we average. A small "+/-" in the report means the model is stable.
+  # 0 or 1 turns it off.
+  cv_folds: 5
+
+  # How many times each sensor is shuffled when measuring importance. More
+  # repeats = steadier numbers, slower. 10 is plenty.
+  permutation_repeats: 10
+
+  # How many sensors to show on the importance charts.
+  top_n_features: 10
+
+
+# -----------------------------------------------------------------------------
+# 9. PERFORMANCE
+# -----------------------------------------------------------------------------
+performance:
+  # How many CPU cores to use. -1 = all of them (fastest). 1 = one core
+  # (use this if your computer freezes or you see parallel-processing errors).
+  n_jobs: -1
+
+
+# -----------------------------------------------------------------------------
+# 10. PLOTS  -  which pictures to draw
+# -----------------------------------------------------------------------------
+plots:
+  # Delete a line to skip that chart. Available charts:
+  #   target_balance      how rare failures are
+  #   distributions       sensor histograms, normal vs failure
+  #   boxplots            sensor ranges, normal vs failure
+  #   correlation         which sensors move together and with failure
+  #   confusion_matrices  hits and misses of each model (needs the models to be trained)
+  #   metric_comparison   bar chart of accuracy / precision / recall / F1
+  #   roc_pr_curves       ROC and precision-recall curves
+  #   feature_importance  which sensors the models depend on
+  include:
+    - target_balance
+    - distributions
+    - boxplots
+    - correlation
+    - confusion_matrices
+    - metric_comparison
+    - roc_pr_curves
+    - feature_importance
+
+  # Picture sharpness. 150 is good for screens and reports, 300 for printing.
+  dpi: 150
+
+
+# -----------------------------------------------------------------------------
+# 11. OUTPUT  -  where results go
+# -----------------------------------------------------------------------------
+output:
+  # Folder for charts, tables, the PDF and a copy of the settings used.
+  dir: outputs
+
+  # Folder for the trained models (.joblib files).
+  models_dir: models
+
+  # true = save every trained model so you can reuse it later with predict.py.
+  save_models: true
+
+  # true = build the short PDF report (outputs/report.pdf).
+  generate_pdf: true
+
+  # Title on the first page of the PDF and the Markdown report.
+  report_title: "Predictive Maintenance - Model Comparison Report"
+
+  # Your name or team. Shown under the title. "" = hidden.
+  author: ""
